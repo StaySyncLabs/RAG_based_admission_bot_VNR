@@ -9,7 +9,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Computer Science & Engineering (CSE) Department
 
-**Official Website:** https://vnrvjiet.ac.in/cse/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/cse
 
 **What you can find:**
 - Complete curriculum and course structure for B.Tech CSE
@@ -32,7 +32,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## CSE (Artificial Intelligence, Machine Learning & IoT) Department
 
-**Official Website:** https://vnrvjiet.ac.in/cse-aiml-and-iot/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/cse-aiml
 
 **What you can find:**
 - Specialized curriculum in AI, ML, and IoT technologies
@@ -53,7 +53,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## CSE (Data Science & Cyber Security) Department
 
-**Official Website:** https://vnrvjiet.ac.in/cse-ds-and-cys/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/cse-ds
 
 **What you can find:**
 - Comprehensive curriculum in Data Science, AI & DS, and Cyber Security
@@ -74,7 +74,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Information Technology (IT) Department
 
-**Official Website:** https://vnrvjiet.ac.in/it/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/it
 
 **What you can find:**
 - B.Tech IT and M.Tech CNIS curriculum details
@@ -96,7 +96,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Electronics & Communication Engineering (ECE) Department
 
-**Official Website:** https://vnrvjiet.ac.in/ece/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/ece
 
 **What you can find:**
 - NBA-accredited program details (3-year accreditation)
@@ -119,7 +119,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Electrical & Electronics Engineering (EEE) Department
 
-**Official Website:** https://vnrvjiet.ac.in/eee/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/eee
 
 **What you can find:**
 - NBA Tier-I accreditation (6 years, valid till 2028)
@@ -142,7 +142,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Electronics & Instrumentation Engineering (EIE) Department
 
-**Official Website:** https://vnrvjiet.ac.in/eie/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/ei
 
 **What you can find:**
 - NBA accreditation details (3-year accreditation)
@@ -166,7 +166,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Mechanical Engineering Department
 
-**Official Website:** https://vnrvjiet.ac.in/mech/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/mechanical
 
 **What you can find:**
 - NBA accreditation status (3-year accreditation)
@@ -193,7 +193,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Civil Engineering Department
 
-**Official Website:** https://vnrvjiet.ac.in/civil/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/civil
 
 **What you can find:**
 - NBA Tier-I accreditation (6-year accreditation till 2028)
@@ -218,7 +218,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Automobile Engineering Department
 
-**Official Website:** https://vnrvjiet.ac.in/auto/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/automobile
 
 **What you can find:**
 - NBA accreditation details (3-year accreditation)
@@ -240,7 +240,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Biotechnology Department
 
-**Official Website:** https://vnrvjiet.ac.in/biotech/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/biotechnology
 
 **What you can find:**
 - AICTE-approved B.Tech program details
@@ -261,7 +261,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Chemistry Department
 
-**Official Website:** https://vnrvjiet.ac.in/chemistry/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/chemistry
 
 **What you can find:**
 - Engineering Chemistry curriculum for all branches
@@ -283,7 +283,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Physics Department
 
-**Official Website:** https://vnrvjiet.ac.in/physics/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/physics
 
 **What you can find:**
 - Engineering Physics curriculum
@@ -305,7 +305,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## English (Humanities) Department
 
-**Official Website:** https://vnrvjiet.ac.in/humanities-english/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/english
 
 **What you can find:**
 - Communication skills development programs
@@ -327,7 +327,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## Mathematics & Management Sciences Department
 
-**Official Website:** https://vnrvjiet.ac.in/mathematics-and-management-sciences/
+**Official Website:** https://www.vnrvjiet.ac.in/departments/maths
 
 **What you can find:**
 - Advanced mathematics curriculum for engineers
@@ -350,7 +350,7 @@ IMPORTANT: Always provide the webpage URL, NOT email addresses
 
 ## General Departments Overview Page
 
-**Official Website:** https://vnrvjiet.ac.in/department/
+**Official Website:** https://www.vnrvjiet.ac.in/departments
 
 This page provides an overview of ALL departments at VNRVJIET with links to individual department pages.
 

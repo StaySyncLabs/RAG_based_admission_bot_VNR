@@ -17,6 +17,7 @@ Uses a hybrid approach:
 """
 
 from __future__ import annotations
+from app.handlers.meta_handler import classify_meta, MetaIntent
 
 import logging
 import re
@@ -69,7 +70,7 @@ _CUTOFF_KEYWORDS: list[str] = [
     "historical rank", "historical cutoff", "year by year",
     "over the years", "across years", "comparison over years",
     # Quota / round keywords that only appear in cutoff context
-    "convenor quota", "management quota", "sports quota", "ncc quota",
+    "convenor quota",
     "round 1", "round 2", "round 3",
 ]
 
@@ -86,7 +87,7 @@ _BRANCH_PATTERN = re.compile(
     # Excludes ambiguous short words like "it" and "me" which are common English words.
     # "IT" and "ME" as branch codes require a category or year in the same query
     # to be flagged as structured cutoff signals (handled by signals >= 2).
-    r"\b(cse[-\s]?cs[mocd]|civil|civ|eee|ece|cse|csm|csd|csc|cso|csb|aid|aut|bio|eie|rai|vlsi|mech)\b",
+    r"\b(cse[-\s]?cs[mocd]|civil|civ|eee|ece|cse|csm|csd|csc|cso|csb|aid|aids|aut|bio|eie|rai|vlsi|mech)\b",
     re.I,
 )
 
@@ -147,12 +148,33 @@ _INFORMATIONAL_OVERRIDE_KEYWORDS: list[str] = [
     "infrastructure", "wifi", "internet", "medical",
 ]
 
-_GREETING_KEYWORDS: list[str] = [
-    "hi", "hello", "hey", "thanks", "thank you", "bye",
-    "good morning", "good afternoon", "good evening",
+_HELLO_KEYWORDS = [
+    "hi",
+    "hello",
+    "hey",
+    "hii",
+    "heyy",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "good night",
 ]
 
+_THANKS_KEYWORDS = [
+    "thanks",
+    "thank you",
+    "thx",
+    "thankyou",
+]
 
+_BYE_KEYWORDS = [
+    "bye",
+    "goodbye",
+    "see you",
+    "see ya",
+    "take care",
+    "catch you later",
+]
 # Lightweight allowlist of college-related signals (deterministic, zero-token)
 _COLLEGE_SIGNAL_KEYWORDS: list[str] = [
     # English
@@ -191,7 +213,15 @@ _COLLEGE_SIGNAL_KEYWORDS: list[str] = [
     "પ્રવેશ", "કટઓફ", "પાત્રતા", "ફી", "હોસ્ટેલ", "પ્લેસમેન્ટ", "કોર્સ", "વિભાગ",
     "કેમ્પસ", "ક્લબ", "કાર્યક્રમ", "દસ્તાવેજ", "સંપર્ક",
 ]
-
+_SEAT_KEYWORDS = [
+    "seat",
+    "seats",
+    "intake",
+    "management seats",
+    "nri seats",
+    "category b seats",
+    "branch intake",
+]
 
 def _has_college_signals(query: str) -> bool:
     """Deterministic check for college-related signals. Returns True when
@@ -223,6 +253,7 @@ class IntentType(str, Enum):
     MIXED = "mixed"
     OUT_OF_SCOPE = "out_of_scope"
     GREETING = "greeting"
+    META = "meta"          
 
 
 @dataclass
@@ -249,11 +280,6 @@ def _mentions_other_college(query: str) -> bool:
 def _has_compare_intent(query: str) -> bool:
     return any(p.search(query) for p in _COMPARE_PATTERNS)
 
-
-def _is_greeting(query: str) -> bool:
-    """Check if query is a simple greeting."""
-    q = query.strip().lower()
-    return any(kw in q for kw in _GREETING_KEYWORDS) and len(q.split()) <= 3
 
 
 def _has_cutoff_intent(query: str) -> bool:
@@ -368,7 +394,22 @@ def _looks_like_cutoff_data(query: str) -> bool:
         rank is not None,
     ])
     return fields_found >= 3
+def _is_greeting(query: str) -> bool:
+    q = query.strip().lower()
 
+    if len(q.split()) > 5:
+        return False
+
+    greeting_words = (
+        _HELLO_KEYWORDS +
+        _THANKS_KEYWORDS +
+        _BYE_KEYWORDS
+    )
+
+    return any(
+        q == kw or q.startswith(kw + " ")
+        for kw in greeting_words
+    )
 
 def classify(query: str) -> ClassificationResult:
     """
@@ -383,8 +424,34 @@ def classify(query: str) -> ClassificationResult:
     # First: if the query appears unrelated to VNRVJIET (no college signals
     # and no cutoff/eligibility indicators) classify it as OUT_OF_SCOPE.
     # This rule is deterministic and avoids any LLM usage.
+    
     has_cutoff = _has_cutoff_intent(query)
     has_eligibility = _has_eligibility_intent(query)
+    
+    q = query.lower()
+
+    if any(k in q for k in _SEAT_KEYWORDS):
+        return ClassificationResult(
+            intent=IntentType.INFORMATIONAL,
+            confidence=0.95,
+            reason="Seat/intake query should use RAG",
+        )
+    print("GREETING?", _is_greeting(query), query)
+    if _is_greeting(query):
+        return ClassificationResult(
+            intent=IntentType.GREETING,
+            confidence=0.95,
+            reason="Greeting detected",
+        )
+    meta_intent = classify_meta(query)
+
+    if meta_intent != MetaIntent.UNKNOWN:
+        return ClassificationResult(
+            intent=IntentType.META,
+            confidence=0.95,
+            reason=f"Meta question detected: {meta_intent.value}",
+        )
+    
     if not _has_college_signals(query) and not has_cutoff and not has_eligibility:
         return ClassificationResult(
             intent=IntentType.OUT_OF_SCOPE,
@@ -399,13 +466,7 @@ def classify(query: str) -> ClassificationResult:
         return _classify_with_llm(query)
     
     # ── Fast keyword-based classification for English ───
-    
-    if _is_greeting(query):
-        return ClassificationResult(
-            intent=IntentType.GREETING,
-            confidence=0.95,
-            reason="Greeting detected",
-        )
+   
 
     if _mentions_other_college(query) or _has_compare_intent(query):
         return ClassificationResult(
@@ -450,6 +511,7 @@ def classify(query: str) -> ClassificationResult:
             reason="Structured EAPCET signals detected (category/branch/year)",
         )
 
+    
     if has_cutoff and word_count > 12:
         return ClassificationResult(
             intent=IntentType.MIXED,

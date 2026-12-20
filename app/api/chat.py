@@ -4,6 +4,7 @@ Handles user queries with proper parameter extraction and intent classification.
 """
 
 from __future__ import annotations
+from app.handlers.meta_handler import handle_meta_query
 
 import logging
 import re
@@ -15,6 +16,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 import json
 import asyncio
+
+from app.preprocessors.query_preprocessor import preprocess_query
+from app.cache.cache import (
+    get_cache,
+    set_cache,
+    generate_cache_key,
+)
+from app.cache.cache_normalizer import normalize_cache_query
 
 from app.classifier.intent_classifier import classify, ClassificationResult, IntentType
 from app.logic.cutoff_engine import (
@@ -359,6 +368,17 @@ _SHORT_FOLLOWUP_HINTS = (
     "cutoff",
     "rank",
     "ranks",
+    "allowed",
+    "allow",
+    "rules",
+    "rule",
+    "timing",
+    "timings",
+    "food",
+    "outside",
+    "ragging",
+    "facility",
+    "facilities",
     "campus",
     "club",
     "clubs",
@@ -1227,6 +1247,44 @@ def _is_context_dependent_followup(user_message: str) -> bool:
         return stripped.endswith("?") or any(hint in lowered for hint in _SHORT_FOLLOWUP_HINTS)
     return any(hint in lowered for hint in _SHORT_FOLLOWUP_HINTS)
 
+def _is_contextual_college_followup(user_message: str) -> bool:
+    text = (user_message or "").lower().strip()
+    text = re.sub(r"\s*-\s*", "-", text)
+    text = re.sub(r"\s+", " ", text)
+
+    followup_terms = (
+        "wifi",
+        "wi-fi",
+        "library",
+        "wifi",
+        "wi-fi",
+        "wi fi",
+        "intake",
+        "internet",
+        "mess",
+        "food",
+        "outside food",
+        "ragging",
+        "visitor",
+        "visitors",
+        "timing",
+        "timings",
+        "curfew",
+        "night",
+        "go out",
+        "outing",
+        "permission",
+        "allowed",
+        "allow",
+        "rules",
+        "room",
+        "laundry",
+        "security",
+        "facilities",
+        "facility",
+    )
+
+    return any(term in text for term in followup_terms)
 
 def _build_contextual_query(
     session_id: str,
@@ -1399,15 +1457,22 @@ def _build_no_context_fallback_response(language: str) -> str:
     )
 
 
-async def retrieve_and_respond(query: str, language: str = "en", additional_instructions: str = "") -> str:
+async def retrieve_and_respond(
+    query: str,
+    language: str = "en",
+    additional_instructions: str = "",
+    retrieval_result=None,
+) -> str:
     """Generate AI response using RAG pipeline."""
     
     # Retrieve relevant context
-    retrieval_result = retrieve(query, top_k=5)
+    # Retrieve only when a result was not already passed by the caller.
+    if retrieval_result is None:
+        retrieval_result = retrieve(query, top_k=5)
 
-    if _is_transport_fee_query(query):
-        context_for_links = retrieval_result.context_text if retrieval_result.chunks else ""
-        return _build_transport_fee_cta_response(context_for_links, language)
+    # if _is_transport_fee_query(query):
+    #     context_for_links = retrieval_result.context_text if retrieval_result.chunks else ""
+    #     return _build_transport_fee_cta_response(context_for_links, language)
     
     if not retrieval_result.chunks:
         return _build_no_context_fallback_response(language)
@@ -1535,11 +1600,7 @@ class ChatRequest(BaseModel):
     turnstile_token: Optional[str] = None
     chat_history: list[ChatTurn] = Field(default_factory=list)
 
-class ChatResponse(BaseModel):
-    response: str
-    intent: str = "informational"
-    metadata: dict = Field(default_factory=dict)
-    options: list[dict] = Field(default_factory=list)
+from app.schemas.chat import ChatResponse
 
 
 def _is_required_documents_query(message: str) -> bool:
@@ -1817,6 +1878,21 @@ async def _handle_required_documents_flow(
         user_message,
         allow_numeric=allow_category_numeric,
     )
+#     # User asked a new unrelated question while document flow was active.
+# # Cancel the old flow and allow normal intent routing/RAG to handle it.
+#     is_valid_flow_reply = bool(extracted_program or extracted_category)
+
+#     if flow_active and not is_documents_query and not is_valid_flow_reply:
+#         _DOCUMENT_FLOW_STATE_BY_SESSION.pop(session_id, None)
+#         return None
+    # User asked a new unrelated question while document flow was active.
+    # Cancel the old flow and allow normal intent routing/RAG to handle it.
+    is_valid_flow_reply = bool(extracted_program or extracted_category)
+
+    if flow_active and not is_documents_query and not is_valid_flow_reply:
+        _DOCUMENT_FLOW_STATE_BY_SESSION.pop(session_id, None)
+        _DOCUMENT_SLOT_MEMORY_BY_SESSION.pop(session_id, None)
+        return None
 
     if extracted_program:
         slot_state["program"] = extracted_program
@@ -1901,6 +1977,10 @@ def _is_cutoff_like_query(message: str) -> bool:
         "closing rank",
         "opening rank",
         "last rank",
+        "rank",
+        "eligible",
+        "eligibility",
+        "can i get",
         "branch-wise cutoff",
         "branch wise cutoff",
         "eapcet",
@@ -2211,11 +2291,35 @@ async def _handle_guided_cutoff_flow(
     language: str,
 ) -> Optional[ChatResponse]:
     """Guided cutoff flow: branch -> year -> category -> gender -> final response."""
+#     state = _CUTOFF_FLOW_STATE_BY_SESSION.get(session_id)
+
+#     print("GUIDED QUERY:", user_message, flush=True)
+
+# # Policy: cutoff ranks are only for B.Tech + Convenor quota.
+#     scoped_program = _extract_cutoff_program_scope(user_message)
+
+#     print("SCOPED PROGRAM:", scoped_program, flush=True)
+
+#     if scoped_program and scoped_program != "btech":
+#         _CUTOFF_FLOW_STATE_BY_SESSION.pop(session_id, None)
+#         return ChatResponse(
+#             response=_get_localized_text(_CUTOFF_PROGRAM_UNAVAILABLE_RESPONSES, language),
+#             intent="cutoff",
+#             metadata={"language": language, "scope_restricted": True, "program": scoped_program},
+#         )
     state = _CUTOFF_FLOW_STATE_BY_SESSION.get(session_id)
 
-    # Policy: cutoff ranks are only for B.Tech + Convener quota.
+    is_cutoff_query = _is_cutoff_like_query(user_message)
+
+    # If this is not a cutoff question and no cutoff flow is active,
+    # do not enter the cutoff engine at all.
+    if state is None and not is_cutoff_query:
+        return None
+
+    # Policy: cutoff ranks are only for B.Tech + Convenor quota.
     scoped_program = _extract_cutoff_program_scope(user_message)
-    if scoped_program and scoped_program != "btech":
+
+    if is_cutoff_query and scoped_program and scoped_program != "btech":
         _CUTOFF_FLOW_STATE_BY_SESSION.pop(session_id, None)
         return ChatResponse(
             response=_get_localized_text(_CUTOFF_PROGRAM_UNAVAILABLE_RESPONSES, language),
@@ -2232,30 +2336,81 @@ async def _handle_guided_cutoff_flow(
         )
 
     if state is None:
-        if not _is_cutoff_like_query(user_message):
-            return None
         state = {}
+
     elif state.get("step") == "result":
         if _is_guided_back_option_message(user_message):
             _apply_guided_back_action(state, "result")
             _CUTOFF_FLOW_STATE_BY_SESSION[session_id] = state
             return _build_cutoff_step_response(language, state)
 
-        if not _is_cutoff_like_query(user_message):
+        if not is_cutoff_query:
             _CUTOFF_FLOW_STATE_BY_SESSION.pop(session_id, None)
             return None
 
-        # New cutoff query after result starts a fresh guided attempt.
+        # New cutoff query after result starts fresh.
         state = {}
+
+    # Cancel old cutoff flow when user asks a different question.
+    if state is not None and not is_cutoff_query:
+        expected_step = _guided_cutoff_next_step(state)
+        valid_cutoff_reply = _is_guided_back_option_message(user_message)
+
+        if expected_step == "branch":
+            valid_cutoff_reply = valid_cutoff_reply or bool(
+                _resolve_selected_option(user_message, _build_branch_options())
+                or extract_branch(user_message)
+            )
+
+        elif expected_step == "year":
+            valid_cutoff_reply = valid_cutoff_reply or bool(
+                _resolve_selected_option(
+                    user_message,
+                    _build_year_options(state.get("branch", "")),
+                )
+                or extract_year(user_message)
+            )
+
+        elif expected_step == "category":
+            branch = state.get("branch", "")
+            year = int(state.get("year", 0) or 0)
+
+            if branch and year:
+                valid_cutoff_reply = valid_cutoff_reply or bool(
+                    _resolve_selected_option(
+                        user_message,
+                        _build_category_options(branch, year),
+                    )
+                    or extract_category(user_message)
+                )
+
+        elif expected_step == "gender":
+            valid_cutoff_reply = valid_cutoff_reply or bool(
+                _resolve_selected_option(
+                    user_message,
+                    _build_gender_options(
+                        state.get("branch", ""),
+                        int(state.get("year", 0) or 0),
+                        state.get("category", ""),
+                    ),
+                )
+                or extract_gender(user_message)
+            )
+
+        if not valid_cutoff_reply:
+            _CUTOFF_FLOW_STATE_BY_SESSION.pop(session_id, None)
+            return None
 
     current_step = _guided_cutoff_next_step(state)
 
     if current_step in {"year", "category", "gender"}:
         if _is_guided_back_option_message(user_message):
             _apply_guided_back_action(state, current_step)
+
             if _guided_cutoff_next_step(state) != "done":
                 _CUTOFF_FLOW_STATE_BY_SESSION[session_id] = state
                 return _build_cutoff_step_response(language, state)
+
             _CUTOFF_FLOW_STATE_BY_SESSION.pop(session_id, None)
             return _build_cutoff_step_response(language, state)
 
@@ -2604,8 +2759,24 @@ def _finalize_chat_response(response: ChatResponse, user_message: str) -> ChatRe
     response.response = _enforce_structured_list_formatting(response.response, user_message)
     response.response = _format_raw_urls_as_clickable_markdown(response.response, language)
     return response
+def _cache_and_finalize(
+    response: ChatResponse,
+    user_message: str,
+) -> ChatResponse:
 
+    response = _finalize_chat_response(response, user_message)
 
+    # Cache only informational responses
+    if response.intent != "informational":
+        return response
+
+    normalized_query = normalize_cache_query(user_message)
+
+    cache_key = generate_cache_key(normalized_query)
+
+    set_cache(cache_key, response)
+
+    return response
 @router.post("/chat/reset")
 async def reset_chat_session(request: ChatRequest):
     """Clear guided flow state so Home returns to a fresh main menu."""
@@ -2626,6 +2797,159 @@ async def get_enabled_languages():
         "turnstile_site_key": settings.TURNSTILE_SITE_KEY if settings.ENABLE_TURNSTILE else "",
         "disclaimer": f"⚠️ Official assistant for VNRVJIET. Information is for guidance only. Multilingual chatbot - Available in {', '.join(language_names)} & more." if language_names else "⚠️ Official assistant for VNRVJIET. Information is for guidance only."
     }
+def _is_known_vnrvjiet_topic(user_message: str) -> bool:
+    text = (user_message or "").lower().strip()
+    text = re.sub(r"\s*-\s*", "-", text)
+    text = re.sub(r"\s+", " ", text)
+
+    keywords = (
+        "placement",
+        "placements",
+        "package",
+        "highest package",
+        "average package",
+        "internship",
+        "internships",
+        "company",
+        "companies",
+        "recruiter",
+        "recruiters",
+        "training",
+        "cse",
+        "ece",
+        "eee",
+        "it",
+        "aiml",
+        "ai ml",
+        "cutoff",
+        "cut off",
+        "rank",
+        "eapcet",
+        "eamcet",
+        "hostel",
+        "transport",
+        "bus fee",
+        "application fee",
+        "admission",
+        "documents",
+        "campus",
+        "sports",
+        "library",
+        "wifi",
+        "intake",
+        "seats",
+    )
+
+    return any(
+        re.search(rf"\b{re.escape(keyword)}\b", text)
+        for keyword in keywords
+    )
+def _has_recent_vnrvjiet_context(chat_history: list[ChatTurn]) -> bool:
+    recent_user_messages = " ".join(
+        turn.content
+        for turn in chat_history[-8:]
+        if turn.role == "user"
+    )
+
+    return _is_known_vnrvjiet_topic(recent_user_messages)
+
+async def _rewrite_followup_with_context(
+    user_message: str,
+    chat_history: list[ChatTurn],
+) -> str | None:
+    """
+    Convert a context-dependent follow-up into a standalone VNRVJIET question.
+    Returns None when the message is unrelated to the previous conversation.
+    """
+    if not chat_history:
+        return None
+
+    recent_history = "\n".join(
+        f"{turn.role}: {turn.content}"
+        for turn in chat_history[-6:]
+    )
+
+    client = _get_async_openai()
+
+    prompt = f"""
+You are only deciding whether the latest message is a follow-up to a VNRVJIET admissions chatbot conversation.
+
+Previous conversation:
+{recent_history}
+
+Latest user message:
+{user_message}
+
+Return JSON only in this format:
+{{
+  "is_followup": true or false,
+  "standalone_query": "expanded complete question"
+}}
+
+Rules:
+- A follow-up can be a complete question, a very short question, or only a phrase.
+- Treat short fragments as valid follow-ups when the previous conversation is about VNRVJIET.
+- Preserve the exact main subject from the previous question.
+  Do not replace a specific subject with a broader topic.
+
+Example:
+Previous: "Are medical facilities available in the hostel?"
+Latest: "in college"
+Standalone query: "Are medical facilities available in VNRVJIET college?"
+Do NOT rewrite it as "What facilities are available in VNRVJIET college?"
+
+Examples of valid follow-ups:
+Previous: "Are medical facilities available in the hostel?"
+Latest: "in college"
+Standalone query: "Are medical facilities available in VNRVJIET college?"
+
+Previous: "Tell me about placements."
+Latest: "which companies?"
+Standalone query: "Which companies visit VNRVJIET for placements?"
+
+Previous: "Tell me about transport."
+Latest: "timings?"
+Standalone query: "What are the transport timings at VNRVJIET?"
+
+Previous: "Tell me about CSE."
+Latest: "what about ECE?"
+Standalone query: "Tell me about the ECE department at VNRVJIET."
+
+Previous: "Tell me about hostel facilities."
+Latest: "for girls?"
+Standalone query: "Are these hostel facilities available for girls at VNRVJIET?"
+
+- Return true when the latest message continues, narrows, compares, changes a category, or changes the location/scope of the previous VNRVJIET topic.
+- Return false only for clearly unrelated topics such as IPL, weather, coding, jokes, movies, politics, etc.
+- Do not answer the question.
+- Rewrite true follow-ups as a complete standalone VNRVJIET question.
+"""
+
+    response = await client.chat.completions.create(
+        model=settings.OPENAI_MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": "Return valid JSON only. Do not add explanation."
+            },
+            {
+                "role": "user",
+                "content": prompt,
+            },
+        ],
+        temperature=0,
+        max_tokens=120,
+    )
+
+    try:
+        result = json.loads(response.choices[0].message.content or "{}")
+    except json.JSONDecodeError:
+        return None
+
+    if result.get("is_followup") and result.get("standalone_query"):
+        return str(result["standalone_query"]).strip()
+
+    return None
 
 @router.post("/chat")
 async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResponse:
@@ -2642,6 +2966,21 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
             request.selected_option_value,
         )
         user_message = _normalize_user_message_text(user_message)
+        # Query Preprocessing
+        user_message = preprocess_query(user_message)
+        
+        cache_key = generate_cache_key(user_message)
+        normalized_query = normalize_cache_query(user_message)
+
+        cache_key = generate_cache_key(normalized_query)
+
+        cached_response = get_cache(cache_key)
+
+        if cached_response:
+            print(f"✅ Cache Hit: {cache_key}")
+            return cached_response
+
+        print(f"❌ Cache Miss: {cache_key}")
         effective_language = _resolve_effective_language(
             session_id=session_id,
             user_message=user_message,
@@ -2700,7 +3039,7 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
                 )
         
         if not user_message:
-            return _finalize_chat_response(ChatResponse(
+            return _cache_and_finalize(ChatResponse(
                 response=_get_localized_text(_EMPTY_MESSAGE_RESPONSES, effective_language),
                 intent="greeting",
                 metadata={"language": effective_language},
@@ -2716,7 +3055,7 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
         )
         if document_flow_response is not None:
             _remember_session_context(session_id, user_message)
-            return _finalize_chat_response(document_flow_response, user_message)
+            return _cache_and_finalize(document_flow_response, user_message)
 
         # Avoid routing simple 'department' informational queries into the
         # guided cutoff flow (these should be RAG/informational). This keeps
@@ -2730,19 +3069,68 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
                 language=effective_language,
             )
         if cutoff_flow_response is not None:
-            return _finalize_chat_response(cutoff_flow_response, user_message)
+            return _cache_and_finalize(cutoff_flow_response, user_message)
         
         # Classify the user's intent early and enforce OUT_OF_SCOPE before
         # any cutoff/RAG/OpenAI work to ensure deterministic application-level
         # blocking (no LLM calls for OUT_OF_SCOPE queries).
-        intent_result = classify(user_message)
+        routing_message = user_message
+        intent_result = classify(routing_message)
+
+        # Generic follow-up recovery:
+        # classifier may call a short follow-up out-of-scope,
+        # so use recent conversation to expand it before blocking.
+        if intent_result.intent.value == "out_of_scope":
+            
+            logger.info("FOLLOWUP DEBUG | history=%s", request.chat_history)
+            logger.info(
+                "FOLLOWUP DEBUG | session_context=%s",
+                _SESSION_CONTEXT_BY_ID.get(session_id, ""),
+            )
+            
+            rewritten_followup = await _rewrite_followup_with_context(
+                user_message=user_message,
+                chat_history=request.chat_history,
+            )
+
+            logger.info(
+            "FOLLOWUP REWRITE | original=%r | rewritten=%r",
+            user_message,
+            rewritten_followup,
+        )
+
+            logger.info("FOLLOWUP DEBUG | rewritten=%r", rewritten_followup)
+            if rewritten_followup:
+                routing_message = rewritten_followup
+                intent_result = classify(routing_message)
+        print("=" * 50)
+        print("USER:", user_message)
+        print("INTENT:", intent_result.intent.value)
+        print("=" * 50)
+
+        has_vnrv_context = (
+            _has_recent_vnrvjiet_context(request.chat_history)
+            or _is_known_vnrvjiet_topic(
+                _SESSION_CONTEXT_BY_ID.get(session_id, "")
+            )
+        )
+
+        is_contextual_followup = (
+            (
+                _is_context_dependent_followup(user_message)
+                or _is_contextual_college_followup(user_message)
+            )
+            and has_vnrv_context
+        )
 
         if intent_result.intent.value == "out_of_scope":
-            return _finalize_chat_response(ChatResponse(
-                response=get_out_of_scope_message(effective_language),
-                intent="out_of_scope",
-                metadata={"language": effective_language},
-            ), user_message)
+            # Allow a short follow-up when the earlier conversation was about VNRVJIET.
+            if not _is_known_vnrvjiet_topic(user_message) and not is_contextual_followup:
+                return _cache_and_finalize(ChatResponse(
+                    response=get_out_of_scope_message(effective_language),
+                    intent="out_of_scope",
+                    metadata={"language": effective_language},
+                ), user_message)
 
         # Ambiguous short follow-ups that need prior context should still be
         # clarified before attempting retrieval or RAG.
@@ -2751,7 +3139,7 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
             and _is_context_dependent_followup(user_message)
             and not (_SESSION_CONTEXT_BY_ID.get(session_id) or "").strip()
         ):
-            return _finalize_chat_response(
+            return _cache_and_finalize(
                 ChatResponse(
                     response=_get_localized_text(_AMBIGUOUS_CONTEXT_PROMPTS, effective_language),
                     intent="informational",
@@ -2762,7 +3150,7 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
 
         # Route to cutoff/eligibility/mixed handlers when applicable.
         if intent_result.intent.value == "cutoff":
-            return _finalize_chat_response(
+            return _cache_and_finalize(
                 await handle_cutoff_query(
                     user_message,
                     intent_result,
@@ -2773,7 +3161,7 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
             )
 
         if intent_result.intent.value == "mixed":
-            return _finalize_chat_response(
+            return _cache_and_finalize(
                 await handle_mixed_query(
                     user_message,
                     intent_result,
@@ -2785,16 +3173,30 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
             )
 
         if intent_result.intent.value == "greeting":
-            return _finalize_chat_response(ChatResponse(
-                response=get_greeting_message(effective_language),
+            return _cache_and_finalize(ChatResponse(
+                response=get_greeting_message(
+                    effective_language,
+                    user_message,
+                ),
                 intent="greeting",
                 metadata={"language": effective_language},
             ), user_message)
+        if intent_result.intent.value == "meta":
+            meta_response = handle_meta_query(user_message)
+
+            return _cache_and_finalize(
+                ChatResponse(
+                    response=meta_response.response,
+                    intent="meta",
+                    metadata={"language": effective_language},
+                ),
+                user_message,
+            )
 
         # Default: informational → RAG
-        return _finalize_chat_response(
+        return _cache_and_finalize(
             await handle_informational_query(
-                user_message,
+                routing_message,
                 intent_result,
                 effective_language,
                 session_id=session_id,
@@ -2809,6 +3211,9 @@ async def chat_endpoint(request: ChatRequest, http_request: Request) -> ChatResp
         logger.error(f"Error processing chat: {e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail="Internal server error")
+
+#end of endpoint
+
 
 async def handle_cutoff_query(
     user_message: str,
@@ -2960,7 +3365,7 @@ async def handle_mixed_query(
                 metadata={"has_cutoff": False, "language": language, "scope_restricted": True},
             )
     
-    contextual_query = _build_contextual_query(session_id, user_message, chat_history)
+    contextual_query = user_message
     _remember_session_context(session_id, contextual_query)
 
     # First get RAG context
@@ -3000,24 +3405,43 @@ async def handle_informational_query(
     """Handle general informational queries using RAG."""
     
     try:
-        contextual_query = _build_contextual_query(session_id, user_message, chat_history)
+    # Use the user's actual question for retrieval.
+    # This avoids Pinecone searching the long conversation-history text.
+        contextual_query = user_message
         _remember_session_context(session_id, contextual_query)
 
-        # Transport fee queries have a dedicated CTA flow that should be
-        # preserved even when no indexed chunks exist. Use the low-level
-        # retriever for that flow so we can format links or fall back.
+        # Transport-fee queries have a separate CTA flow.
         if _is_transport_fee_query(user_message):
             retrieval_result = retrieve(contextual_query, top_k=5)
-            context_for_links = retrieval_result.context_text if getattr(retrieval_result, "chunks", None) else ""
-            response_text = _build_transport_fee_cta_response(context_for_links, language)
-            return ChatResponse(response=response_text, intent="informational", metadata={"language": language})
+            context_for_links = (
+                retrieval_result.context_text
+                if getattr(retrieval_result, "chunks", None)
+                else ""
+            )
+            response_text = _build_transport_fee_cta_response(
+                context_for_links,
+                language,
+            )
+            return ChatResponse(
+                response=response_text,
+                intent="informational",
+                metadata={"language": language},
+            )
 
-        # For general informational queries, prefer the retrieved evidence.
+        # General informational queries.
         retrieval_result = retrieve(contextual_query, top_k=5)
+
         if getattr(retrieval_result, "chunks", None):
-            # Relevant context available — perform RAG generation (may call GPT).
-            response_text = await retrieve_and_respond(contextual_query, language)
-            return ChatResponse(response=response_text, intent="informational", metadata={"language": language})
+            response_text = await retrieve_and_respond(
+                contextual_query,
+                language,
+                retrieval_result=retrieval_result,
+            )
+            return ChatResponse(
+                response=response_text,
+                intent="informational",
+                metadata={"language": language},
+            )
 
         # No indexed context found. Honor test-time monkeypatches: if a test
         # replaced `retrieve_and_respond` we call it (tests simulate retrieval
@@ -3081,7 +3505,7 @@ async def chat_stream_endpoint(request: ChatRequest, http_request: Request):
                 # Send each chunk as a streaming token
                 yield f"data: {json.dumps({'token': chunk, 'done': False})}\n\n"
                 # Small delay for typing effect
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.005)
             
             # Send completion signal with metadata
             final_data = {
